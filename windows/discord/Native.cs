@@ -26,7 +26,7 @@ namespace Psarc2gp.Discord
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32W e);
     [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
-    [DllImport("kernel32.dll")] public static extern uint WaitForSingleObject(IntPtr h, int ms);
+    [DllImport("kernel32.dll")] public static extern uint WaitForMultipleObjects(int count, IntPtr[] handles, bool waitAll, int ms);
 
     delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, IntPtr lParam);
@@ -34,6 +34,23 @@ namespace Psarc2gp.Discord
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder s, int max);
+
+    // Away Mode notifications through a callback (no window or message loop needed)
+    public const uint PBT_POWERSETTINGCHANGE = 0x8013;
+    const uint DEVICE_NOTIFY_CALLBACK = 2;
+    static Guid GUID_SYSTEM_AWAYMODE = new Guid("98a7f580-01f7-48aa-9c0f-44352c29e5c0");
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    public delegate uint PowerSettingCallback(IntPtr context, uint type, IntPtr setting);
+    [StructLayout(LayoutKind.Sequential)]
+    struct DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { public PowerSettingCallback Callback; public IntPtr Context; }
+    [DllImport("powrprof.dll")]
+    static extern uint PowerSettingRegisterNotification(ref Guid setting, uint flags, ref DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS recipient, out IntPtr handle);
+
+    public static bool WatchAwayMode(PowerSettingCallback callback)
+    {
+      var p = new DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS { Callback = callback };
+      return PowerSettingRegisterNotification(ref GUID_SYSTEM_AWAYMODE, DEVICE_NOTIFY_CALLBACK, ref p, out _) == 0;
+    }
 
     // the process list without thread or module details (cheaper than Process.GetProcessesByName)
     public static uint FindProcess(string exeName)

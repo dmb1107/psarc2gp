@@ -260,7 +260,13 @@ Discord status helper (windows/discord):
   snapshot every 5 s (no Discord connection); while open it waits on the process handle (exit noticed at
   once) and reads the window title every 10 s. Don't add work to the closed-Guitar-Pro path.
 - No leftover status (the user asked): clear on exit, and the activity names Guitar Pro's pid, so Discord
-  drops it when either process ends. A wall-clock gap after a wait means the PC slept: send it again.
+  drops it when either process ends. Lock and sleep clear it too (SystemEvents SessionSwitch and
+  PowerModeChanged; the event handler holds up the suspend until it's cleared): Discord's servers keep a
+  sleeping PC's last status until they notice it's gone, so re-sending after wake wasn't enough.
+  Clearing on lock keeps the pipe open: reconnecting right after a disconnect took Discord ~30 s.
+- The user's PC sometimes enters **Away Mode** instead of sleeping (Kernel-Power event 59): screen and
+  sound off, PC running, no suspend event. The helper watches GUID_SYSTEM_AWAYMODE through
+  PowerSettingRegisterNotification with a callback (no window needed) and clears the status then too.
 - Guitar Pro 8's window title is "Artist - Title - Guitar Pro 8" while a score shows, "Guitar Pro 8" on the
   start screen. The user didn't want a timer (no `timestamps`).
 - The Discord pipe must be opened with PipeOptions.Asynchronous: on a synchronous handle the reader's

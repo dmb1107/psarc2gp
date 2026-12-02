@@ -6,11 +6,15 @@
 //
 // No leftover status: Discord drops an activity when the connection that set it closes, and also when the
 // process named in it (Guitar Pro's) exits. The helper also clears it and disconnects as soon as Guitar Pro
-// exits (it waits on the process handle), and re-sends it after the PC wakes from sleep.
+// exits (it waits on the process handle). It clears it when the PC is locked and before it sleeps (a
+// sleeping PC can't tell Discord anything, and Discord's servers keep the last status until they notice),
+// and sets it again on unlock and wake.
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace Psarc2gp.Discord
 {
@@ -23,6 +27,48 @@ namespace Psarc2gp.Discord
     const int ClosedPollMs = 5000;
     const int OpenPollMs = 10000;
 
+    // Lock and sleep hide the status. SystemEvents raises these on its own thread (Main is MTA, so it
+    // creates a hidden window with its own message loop); Watch does the Discord work.
+    // Away Mode is a "sleep" where the PC keeps running with the screen and sound off (Windows uses it
+    // instead of sleep when an app asks for it): no suspend event, and Discord stays online.
+    static volatile bool locked, suspended, away;
+    static bool Hidden => locked || suspended || away;
+    static Native.PowerSettingCallback awayCallback; // kept alive: Windows calls it from its thread pool
+
+    static uint OnAwayModeChanged(IntPtr context, uint type, IntPtr setting)
+    {
+      if (type != Native.PBT_POWERSETTINGCHANGE || setting == IntPtr.Zero) return 0;
+      // POWERBROADCAST_SETTING: GUID (16 bytes), DataLength (4), Data: 1 entering Away Mode, 0 leaving it
+      bool now = Marshal.ReadInt32(setting, 20) != 0;
+      if (now == away) return 0;
+      if (now) { Log.Write("entering Away Mode"); away = true; WaitUntilCleared(true); }
+      else { Log.Write("leaving Away Mode"); away = false; wake.Set(); }
+      return 0;
+    }
+    static readonly AutoResetEvent wake = new AutoResetEvent(false);      // Watch: look at the state now
+    static readonly ManualResetEventSlim clear = new ManualResetEventSlim(true); // no status is showing
+
+    static void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+    {
+      if (e.Reason == SessionSwitchReason.SessionLock) { Log.Write("locked"); locked = true; WaitUntilCleared(false); }
+      else if (e.Reason == SessionSwitchReason.SessionUnlock) { Log.Write("unlocked"); locked = false; wake.Set(); }
+    }
+
+    static void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+      if (e.Mode == PowerModes.Suspend) { Log.Write("going to sleep"); suspended = true; WaitUntilCleared(true); }
+      else if (e.Mode == PowerModes.Resume) { Log.Write("woke up"); suspended = false; wake.Set(); }
+    }
+
+    // Holding up the event briefly matters before sleep: Windows suspends everything once it returns.
+    static void WaitUntilCleared(bool beforeSleep)
+    {
+      if (clear.IsSet) return;
+      wake.Set();
+      // then give Discord a moment to pass the change on to its servers before the network goes
+      if (clear.Wait(2000) && beforeSleep) Thread.Sleep(700);
+    }
+
     static int Main(string[] args)
     {
       string appId = args.Length > 0 ? args[0] : DefaultAppId;
@@ -31,6 +77,10 @@ namespace Psarc2gp.Discord
         if (!first) return 0; // already running
         Log.Open();
         Log.Write("started");
+        SystemEvents.SessionSwitch += OnSessionSwitch;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        awayCallback = OnAwayModeChanged;
+        if (!Native.WatchAwayMode(awayCallback)) Log.Write("can't watch Away Mode");
         while (true)
         {
           try
@@ -58,22 +108,34 @@ namespace Psarc2gp.Discord
       string song = null, sent = null;
       bool needSend = true;
       DateTime lastCheck = DateTime.UtcNow;
+      IntPtr[] waitFor = { process, wake.SafeWaitHandle.DangerousGetHandle() };
       try
       {
         while (true)
         {
-          string now = SongFromTitle(Native.MainWindowTitle(pid));
-          if (now != song) { song = now; needSend = true; }
-          if (ipc != null && !ipc.Alive) { ipc.Dispose(); ipc = null; }
-          if (ipc == null) { ipc = DiscordIpc.Connect(appId); needSend = true; }
-          if (ipc != null && (needSend || song != sent))
+          if (Hidden)
           {
-            ipc.SetActivity(pid, Activity(song));
-            sent = song;
-            needSend = false;
+            // keep the connection (reconnecting right after a disconnect can take Discord ~30 s)
+            if (ipc != null && !clear.IsSet) { ipc.Clear(pid); Log.Write("status cleared"); }
+            needSend = true;
+            clear.Set();
           }
-          // returns at once when Guitar Pro exits
-          if (Native.WaitForSingleObject(process, OpenPollMs) == 0) break;
+          else
+          {
+            string now = SongFromTitle(Native.MainWindowTitle(pid));
+            if (now != song) { song = now; needSend = true; }
+            if (ipc != null && !ipc.Alive) { ipc.Dispose(); ipc = null; }
+            if (ipc == null) { ipc = DiscordIpc.Connect(appId); needSend = true; }
+            if (ipc != null && (needSend || song != sent))
+            {
+              clear.Reset();
+              ipc.SetActivity(pid, Activity(song));
+              sent = song;
+              needSend = false;
+            }
+          }
+          // returns at once when Guitar Pro exits (0) or on lock, unlock, sleep or wake (1)
+          if (Native.WaitForMultipleObjects(2, waitFor, false, OpenPollMs) == 0) break;
           // a gap much longer than the wait means the PC slept: send the status again
           DateTime t = DateTime.UtcNow;
           if (t - lastCheck > TimeSpan.FromMilliseconds(OpenPollMs * 3)) needSend = true;
@@ -83,6 +145,7 @@ namespace Psarc2gp.Discord
       finally
       {
         if (ipc != null) { ipc.Clear(pid); ipc.Dispose(); }
+        clear.Set();
         Native.CloseHandle(process);
         Log.Write("Guitar Pro closed");
       }

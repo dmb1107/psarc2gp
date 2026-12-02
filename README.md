@@ -179,8 +179,9 @@ To install it, install the .NET SDK once (`winget install Microsoft.DotNet.SDK.1
 
 While Guitar Pro 8 is open, Discord shows *Playing Guitar Pro 8* with the song and artist on your profile
 card. They come from Guitar Pro's window title ("Artist - Title - Guitar Pro 8"), which psarc2gp's file
-names fill in. The status clears as soon as Guitar Pro closes, and Discord also drops it if the helper
-stops. While Guitar Pro is closed, the helper only checks every 5 seconds whether it has started, using
+names fill in. The status clears as soon as Guitar Pro closes, when you lock the PC and just before it
+sleeps (including Away Mode, where the screen goes dark but the PC keeps running); it comes back when
+you unlock or wake it. Discord also drops it if the helper stops. While Guitar Pro is closed, the helper only checks every 5 seconds whether it has started, using
 about 16 MB of memory and no measurable CPU, so it doesn't slow down games.
 
 To install it, install the .NET SDK once (`winget install Microsoft.DotNet.SDK.10`), then double-click
