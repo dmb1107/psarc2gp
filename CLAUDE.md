@@ -57,6 +57,8 @@ windows/            Send To installer (CRLF line endings, see .gitattributes; ke
                     Windows PowerShell 5.1 reads BOM-less files as ANSI)
 windows/preview/    Explorer preview pane add-in: C# (.NET Framework 4.8) hosting WebView2, which shows
                     web/index.html; the page reads the .gp and plays it with alphaTab from node_modules
+windows/discord/    Discord status helper: C# (.NET Framework 4.8) WinExe started from the Startup folder; shows
+                    the song open in Guitar Pro as Rich Presence. Separate from the converter, like the preview
 tools/              verification and debugging helpers; tools/tonelib.js reads ToneLib .song as a test oracle
 .github/workflows/  pages.yml: on push to main, test, build the web app and publish it on GitHub Pages
 test/               node:test; samples.test.js uses real charts from .samples/
@@ -252,3 +254,16 @@ Explorer preview (windows/preview):
   `--autoplay-policy=no-user-gesture-required` (browsers otherwise wait for a click).
 - To try the page in a browser, serve the project folder and open
   `/windows/preview/web/index.html?file=/path/to/song.gp`.
+
+Discord status helper (windows/discord):
+- The user wants it cheap while gaming: while Guitar Pro is closed it only takes a Toolhelp process
+  snapshot every 5 s (no Discord connection); while open it waits on the process handle (exit noticed at
+  once) and reads the window title every 10 s. Don't add work to the closed-Guitar-Pro path.
+- No leftover status (the user asked): clear on exit, and the activity names Guitar Pro's pid, so Discord
+  drops it when either process ends. A wall-clock gap after a wait means the PC slept: send it again.
+- Guitar Pro 8's window title is "Artist - Title - Guitar Pro 8" while a score shows, "Guitar Pro 8" on the
+  start screen. The user didn't want a timer (no `timestamps`).
+- The Discord pipe must be opened with PipeOptions.Asynchronous: on a synchronous handle the reader's
+  pending Read blocks every Write (the status was never sent and the helper hung).
+- The name after "Playing" is the Discord application's name; the Discord client caches it, so a rename
+  in the developer portal shows only after Ctrl+R in Discord.

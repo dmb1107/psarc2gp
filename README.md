@@ -175,6 +175,21 @@ To install it, install the .NET SDK once (`winget install Microsoft.DotNet.SDK.1
 `windows\install-preview.cmd`. It builds the add-in and registers it; Windows asks for admin rights once.
 `windows\uninstall-preview.cmd` removes it. If you move the psarc2gp folder, run the installer again.
 
+### Song in your Discord status (optional)
+
+While Guitar Pro 8 is open, Discord shows *Playing Guitar Pro 8* with the song and artist on your profile
+card. They come from Guitar Pro's window title ("Artist - Title - Guitar Pro 8"), which psarc2gp's file
+names fill in. The status clears as soon as Guitar Pro closes, and Discord also drops it if the helper
+stops. While Guitar Pro is closed, the helper only checks every 5 seconds whether it has started, using
+about 16 MB of memory and no measurable CPU, so it doesn't slow down games.
+
+To install it, install the .NET SDK once (`winget install Microsoft.DotNet.SDK.10`), then double-click
+`windows\install-discord.cmd`. It builds the helper, starts it, and adds it to your Startup folder; it
+needs no admin rights. In Discord, **User Settings → Activity Privacy → Share my activity** must be on,
+and Guitar Pro shouldn't also be listed under **Registered Games**. `windows\uninstall-discord.cmd`
+removes it. It uses a Discord application named "Guitar Pro 8"; to use your own, create one at
+discord.com/developers/applications and run `windows\install-discord.cmd -AppId <Application ID>`.
+
 ## Command line
 
 Any OS with [Node.js](https://nodejs.org) 20 or newer: run `npm install` once in this folder, then
@@ -329,6 +344,7 @@ web/                     the web app: page, conversion worker, library (IndexedD
                          page and bookmark, songsterr-secrets.json (encrypted)
 windows/                 Send To installer (the entries start node.exe directly)
 windows/preview/         Explorer preview pane add-in (C#, WebView2) and the page it shows (web/)
+windows/discord/         Discord status helper (C#, Rich Presence over Discord's local pipe)
 tools/                   verification and debugging helpers
 docs/images/             README screenshots (tools/screenshots.js)
 ```
