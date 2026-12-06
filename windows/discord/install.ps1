@@ -44,7 +44,9 @@ $lnk.Arguments = $AppId
 $lnk.WorkingDirectory = Split-Path -Parent $exe
 $lnk.Description = 'Shows the song open in Guitar Pro as your Discord status'
 $lnk.Save()
-if ($AppId) { Start-Process -FilePath $exe -ArgumentList $AppId } else { Start-Process -FilePath $exe }
+# Start it through Explorer, from the shortcut: a process started directly is a child of whatever ran this
+# script and can be closed with it (started from Claude Code's shell, it died when the Claude app restarted)
+Start-Process -FilePath explorer.exe -ArgumentList "`"$lnkPath`""
 
 Write-Host ''
 Write-Host 'Installed and running. While Guitar Pro is open, Discord shows the song as your status.' -ForegroundColor Green

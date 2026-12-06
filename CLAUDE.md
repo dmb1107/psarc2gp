@@ -269,6 +269,11 @@ Discord status helper (windows/discord):
   PowerSettingRegisterNotification with a callback (no window needed) and clears the status then too.
 - Guitar Pro 8's window title is "Artist - Title - Guitar Pro 8" while a score shows, "Guitar Pro 8" on the
   start screen. The user didn't want a timer (no `timestamps`).
+- There can be two GuitarPro.exe at once (2026-12-02: both started together, one titled just "Guitar Pro
+  8"); the helper checks every one and follows the one showing a song.
+- A process started from Claude Code's shell dies when the Claude app restarts (the helper did, 2026-12-04).
+  install.ps1 starts it through `explorer.exe <shortcut>`, which Windows launches from svchost
+  (`explorer /factory`), outside the installer's process tree.
 - The Discord pipe must be opened with PipeOptions.Asynchronous: on a synchronous handle the reader's
   pending Read blocks every Write (the status was never sent and the helper hung).
 - The name after "Playing" is the Discord application's name; the Discord client caches it, so a rename

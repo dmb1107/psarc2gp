@@ -53,16 +53,17 @@ namespace Psarc2gp.Discord
     }
 
     // the process list without thread or module details (cheaper than Process.GetProcessesByName)
-    public static uint FindProcess(string exeName)
+    public static System.Collections.Generic.List<uint> FindProcesses(string exeName)
     {
+      var found = new System.Collections.Generic.List<uint>();
       IntPtr snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-      if (snap == INVALID_HANDLE_VALUE) return 0;
+      if (snap == INVALID_HANDLE_VALUE) return found;
       try
       {
         var e = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W)) };
         for (bool ok = Process32FirstW(snap, ref e); ok; ok = Process32NextW(snap, ref e))
-          if (string.Equals(e.szExeFile, exeName, StringComparison.OrdinalIgnoreCase)) return e.th32ProcessID;
-        return 0;
+          if (string.Equals(e.szExeFile, exeName, StringComparison.OrdinalIgnoreCase)) found.Add(e.th32ProcessID);
+        return found;
       }
       finally { CloseHandle(snap); }
     }

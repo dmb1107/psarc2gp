@@ -85,9 +85,8 @@ namespace Psarc2gp.Discord
         {
           try
           {
-            uint pid = Native.FindProcess(GuitarProExe);
-            if (pid == 0) { Thread.Sleep(ClosedPollMs); continue; }
-            Watch(appId, pid);
+            if (Native.FindProcesses(GuitarProExe).Count == 0) { Thread.Sleep(ClosedPollMs); continue; }
+            Watch(appId);
           }
           catch (Exception e)
           {
@@ -98,44 +97,62 @@ namespace Psarc2gp.Discord
       }
     }
 
-    // Runs while one Guitar Pro process lives.
-    static void Watch(string appId, uint pid)
+    // Runs while any Guitar Pro process lives. There can be more than one GuitarPro.exe (two started together
+    // on 2026-12-02, one titled just "Guitar Pro 8"): the status follows the one whose window shows a song.
+    static void Watch(string appId)
     {
-      IntPtr process = Native.OpenProcess(Native.SYNCHRONIZE, false, pid);
-      if (process == IntPtr.Zero) { Thread.Sleep(ClosedPollMs); return; }
       Log.Write("Guitar Pro started");
       DiscordIpc ipc = null;
-      string song = null, sent = null;
+      string song = null;
+      uint owner = 0, sentOwner = 0; // the process the status names (Discord drops it when that one exits)
+      IntPtr ownerHandle = IntPtr.Zero;
       bool needSend = true;
       DateTime lastCheck = DateTime.UtcNow;
-      IntPtr[] waitFor = { process, wake.SafeWaitHandle.DangerousGetHandle() };
       try
       {
         while (true)
         {
+          var pids = Native.FindProcesses(GuitarProExe);
+          if (pids.Count == 0) break;
+          uint who = pids[0];
+          string now = null;
+          foreach (uint p in pids)
+          {
+            string s = SongFromTitle(Native.MainWindowTitle(p));
+            if (s != null) { now = s; who = p; break; }
+          }
+          if (who != owner)
+          {
+            if (ownerHandle != IntPtr.Zero) Native.CloseHandle(ownerHandle);
+            ownerHandle = Native.OpenProcess(Native.SYNCHRONIZE, false, who);
+            owner = who;
+          }
+          if (ownerHandle == IntPtr.Zero) { owner = 0; Thread.Sleep(1000); continue; } // it just exited
+
           if (Hidden)
           {
             // keep the connection (reconnecting right after a disconnect can take Discord ~30 s)
-            if (ipc != null && !clear.IsSet) { ipc.Clear(pid); Log.Write("status cleared"); }
+            if (ipc != null && !clear.IsSet) { ipc.Clear(owner); Log.Write("status cleared"); }
             needSend = true;
             clear.Set();
           }
           else
           {
-            string now = SongFromTitle(Native.MainWindowTitle(pid));
             if (now != song) { song = now; needSend = true; }
+            if (owner != sentOwner) needSend = true;
             if (ipc != null && !ipc.Alive) { ipc.Dispose(); ipc = null; }
             if (ipc == null) { ipc = DiscordIpc.Connect(appId); needSend = true; }
-            if (ipc != null && (needSend || song != sent))
+            if (ipc != null && needSend)
             {
               clear.Reset();
-              ipc.SetActivity(pid, Activity(song));
-              sent = song;
+              ipc.SetActivity(owner, Activity(song));
+              sentOwner = owner;
               needSend = false;
             }
           }
-          // returns at once when Guitar Pro exits (0) or on lock, unlock, sleep or wake (1)
-          if (Native.WaitForMultipleObjects(2, waitFor, false, OpenPollMs) == 0) break;
+          // returns at once when that Guitar Pro exits (then the loop looks for others) or on lock, unlock,
+          // sleep or wake
+          Native.WaitForMultipleObjects(2, new[] { ownerHandle, wake.SafeWaitHandle.DangerousGetHandle() }, false, OpenPollMs);
           // a gap much longer than the wait means the PC slept: send the status again
           DateTime t = DateTime.UtcNow;
           if (t - lastCheck > TimeSpan.FromMilliseconds(OpenPollMs * 3)) needSend = true;
@@ -144,9 +161,9 @@ namespace Psarc2gp.Discord
       }
       finally
       {
-        if (ipc != null) { ipc.Clear(pid); ipc.Dispose(); }
+        if (ipc != null) { ipc.Clear(owner); ipc.Dispose(); }
         clear.Set();
-        Native.CloseHandle(process);
+        if (ownerHandle != IntPtr.Zero) Native.CloseHandle(ownerHandle);
         Log.Write("Guitar Pro closed");
       }
     }
